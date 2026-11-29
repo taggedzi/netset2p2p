@@ -16,13 +16,50 @@ jobs:
         python-version: ["3.10", "3.11", "3.12"]
 
     steps:
+      # This repository allows only actions owned by taggedzi, pinned to a
+      # full commit SHA. Checkout and Python setup stay in-runner so CI does
+      # not call actions/checkout or actions/setup-python.
       - name: Checkout
-        uses: actions/checkout@v5
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_TERMINAL_PROMPT=0
+          git config --global --add safe.directory "${GITHUB_WORKSPACE}"
+          git init
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          auth="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 -w 0)"
+          git config --local http.https://github.com/.extraheader "AUTHORIZATION: basic ${auth}"
+          unset auth
+
+          if [[ "${GITHUB_REF}" == refs/heads/* ]]; then
+            git fetch --depth=1 origin "+${GITHUB_REF}:refs/remotes/origin/${GITHUB_REF_NAME}"
+            git checkout -B "${GITHUB_REF_NAME}" "origin/${GITHUB_REF_NAME}"
+            git branch --set-upstream-to="origin/${GITHUB_REF_NAME}" "${GITHUB_REF_NAME}"
+          else
+            git fetch --depth=1 origin "+${GITHUB_REF}:${GITHUB_REF}"
+            git checkout --detach "${GITHUB_SHA}"
+          fi
+
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
 
       - name: Setup Python
-        uses: actions/setup-python@v6
-        with:
-          python-version: ${{ matrix.python-version }}
+        shell: bash
+        env:
+          UV_VERSION: "0.13.10"
+          UV_SHA256: "bf65ac1a0af10f92c522d91ac096c7c0a39657647b155577e7836c2cbbb4526c"
+        run: |
+          set -euo pipefail
+          workdir="${RUNNER_TEMP}/uv-install"
+          mkdir -p "${workdir}" "${HOME}/.local/bin"
+          asset="uv-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSL -o "${workdir}/${asset}" \
+            "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${asset}"
+          echo "${UV_SHA256}  ${workdir}/${asset}" | sha256sum -c -
+          tar -xzf "${workdir}/${asset}" -C "${workdir}"
+          install -m 755 "${workdir}/uv-x86_64-unknown-linux-gnu/uv" "${HOME}/.local/bin/uv"
+          export PATH="${HOME}/.local/bin:${PATH}"
+          uv venv --python "${{ matrix.python-version }}" --seed "${GITHUB_WORKSPACE}/.venv"
+          echo "${GITHUB_WORKSPACE}/.venv/bin" >> "${GITHUB_PATH}"
 
       - name: Install package + tools
         run: |
