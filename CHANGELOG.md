@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- Updated python depenencies
+- Updated .gitignore to ignore *.p2p files
 
 ## [1.0.5] - 2026-03-30
 
